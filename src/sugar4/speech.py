@@ -284,8 +284,8 @@ class SpeechManager(GObject.GObject):
             self.player.speak(pitch, rate, voice_name, text)
 
     def say_selected_text(self):
-        clipboard = GdkDisplay.get_default().get_primary_clipboard()
-        clipboard.read_text_async(None, self.__primary_selection_cb, user_data)
+        clipboard = Gdk.Display.get_default().get_primary_clipboard()
+        clipboard.read_text_async(None, self.__primary_selection_cb, None)
 
     def pause(self):
         self.player.pause_sound_device()
