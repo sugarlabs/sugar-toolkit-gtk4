@@ -31,6 +31,34 @@ def test_window_creation(gtk_app):
     assert win.is_fullscreen() is False
 
 
+def _find_overlay(widget):
+    """Find the Gtk.Overlay within a widget subtree using public GTK4 APIs."""
+    if widget is None:
+        return None
+    if isinstance(widget, Gtk.Overlay):
+        return widget
+    child = widget.get_first_child()
+    while child is not None:
+        found = _find_overlay(child)
+        if found is not None:
+            return found
+        child = child.get_next_sibling()
+    return None
+
+
+def _spy_remove_overlay(monkeypatch):
+    """Record calls to Gtk.Overlay.remove_overlay while preserving behaviour."""
+    calls = []
+    original = Gtk.Overlay.remove_overlay
+
+    def wrapper(self, widget):
+        calls.append((self, widget))
+        return original(self, widget)
+
+    monkeypatch.setattr(Gtk.Overlay, "remove_overlay", wrapper)
+    return calls
+
+
 def test_window_canvas_set_get(gtk_app):
     """Test setting and getting the canvas widget."""
     win = Window(application=gtk_app)
@@ -40,6 +68,87 @@ def test_window_canvas_set_get(gtk_app):
     # Property access
     win.canvas = canvas
     assert win.canvas is canvas
+
+
+def test_window_canvas_lifecycle(gtk_app, monkeypatch):
+    """Test initial assignment, same-widget reassignment, replacement, and removal."""
+    remove_overlay_calls = _spy_remove_overlay(monkeypatch)
+    win = Window(application=gtk_app)
+    overlay = _find_overlay(win.get_child())
+    assert overlay is not None
+    assert overlay.get_child() is None
+
+    first = Gtk.Label(label="First Canvas")
+    second = Gtk.Label(label="Second Canvas")
+
+    # Initial assignment
+    win.set_canvas(first)
+    assert win.get_canvas() is first
+    assert overlay.get_child() is first
+    assert first.get_parent() is overlay
+    assert first.get_hexpand() is True
+    assert first.get_vexpand() is True
+
+    # Reassigning the same canvas should be a no-op
+    parent_changes = []
+    handler_id = first.connect(
+        "notify::parent", lambda *args: parent_changes.append(args)
+    )
+    try:
+        win.set_canvas(first)
+    finally:
+        first.disconnect(handler_id)
+    assert parent_changes == []
+    assert win.get_canvas() is first
+    assert overlay.get_child() is first
+    assert first.get_parent() is overlay
+
+    # Replacing with a different canvas unparents the old one
+    win.set_canvas(second)
+    assert win.get_canvas() is second
+    assert overlay.get_child() is second
+    assert second.get_parent() is overlay
+    assert first.get_parent() is None
+    assert second.get_hexpand() is True
+    assert second.get_vexpand() is True
+
+    # Removing the canvas with None clears the overlay main child
+    win.set_canvas(None)
+    assert win.get_canvas() is None
+    assert overlay.get_child() is None
+    assert second.get_parent() is None
+
+    # Main child transitions must never call Gtk.Overlay.remove_overlay()
+    assert remove_overlay_calls == []
+
+
+def test_window_canvas_replace_preserves_alert_overlay(gtk_app, monkeypatch):
+    """Test that replacing or removing the canvas keeps alert overlays attached."""
+    remove_overlay_calls = _spy_remove_overlay(monkeypatch)
+    win = Window(application=gtk_app)
+    overlay = _find_overlay(win.get_child())
+    assert overlay is not None
+
+    alert = Gtk.Label(label="Alert")
+    win.add_alert(alert)
+    assert alert.get_parent() is overlay
+    assert overlay.get_child() is None
+
+    first = Gtk.Label(label="First Canvas")
+    second = Gtk.Label(label="Second Canvas")
+
+    win.set_canvas(first)
+    win.set_canvas(second)
+    assert overlay.get_child() is second
+    assert first.get_parent() is None
+    assert alert.get_parent() is overlay
+
+    win.set_canvas(None)
+    assert overlay.get_child() is None
+    assert second.get_parent() is None
+    assert alert.get_parent() is overlay
+
+    assert remove_overlay_calls == []
 
 
 def test_window_toolbar_set_get(gtk_app):

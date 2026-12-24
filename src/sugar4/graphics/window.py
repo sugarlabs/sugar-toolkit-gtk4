@@ -263,15 +263,14 @@ class Window(Gtk.ApplicationWindow):
         Args:
             canvas (Gtk.Widget): the canvas to set
         """
-        if self._canvas:
-            self._overlay.remove_overlay(self._canvas)
-            self._overlay.set_child(None)
+        if canvas is self._canvas:
+            return
 
-        if canvas:
-            self._overlay.set_child(canvas)
+        if canvas is not None:
             canvas.set_hexpand(True)
             canvas.set_vexpand(True)
 
+        self._overlay.set_child(canvas)
         self._canvas = canvas
 
     def get_canvas(self):
